@@ -37,7 +37,7 @@ In Cloudflare Worker Settings > **Variables and Secrets**:
   "anartist_store": { "android": "438752601", "web": "561863322" },
   "composeship": { "android": "560732955", "web": "560732955" },
   "travelling": { "android": "252238367", "web": "252238367", "ios": "252238367" },
-  "sensilence": { "android": "276364738" }
+  "sensilence": { "android": "276364738", "web": "564425664" }
 }
 ```
 
@@ -56,6 +56,6 @@ In Cloudflare Worker Settings > **Variables and Secrets**:
   "anartist_store": { "androidPackage": "store.anartist.anartiststore", "appleId": "6743679208" },
   "composeship": { "androidPackage": "com.composeship" },
   "travelling": { "androidPackage": "ua.turskyi.travelling" },
-  "sensilence": { "androidPackage": "com.music.android.sensilence" }
+  "sensilence": { "androidPackage": "com.music.android.sensilence", "appleId": "6844367315" }
 }
 ```

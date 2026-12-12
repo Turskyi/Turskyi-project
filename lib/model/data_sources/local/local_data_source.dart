@@ -252,9 +252,14 @@ class LocalDataSource {
         name: 'Відчуття.Тиші & Zigmund Afraid',
         imageAssetPath:
             '${constants.kFeatureGraphicPath}vt-feature_graphic.png',
-        primaryWebsiteUrl:
+        primaryWebsiteUrl: 'https://sensilence.vercel.app',
+        fallbackWebsiteUrl:
             '${constants.kGooglePlayBaseUrl}com.music.android.sensilence',
-        supportedPlatforms: <PlatformType>{PlatformType.android},
+        supportedPlatforms: <PlatformType>{
+          PlatformType.android,
+          PlatformType.ios,
+          PlatformType.web,
+        },
       ),
     ];
   }
