@@ -247,14 +247,13 @@ class LocalDataSource {
           PlatformType.web,
         },
       ),
-      const Project(
+      Project(
         id: 'sensilence',
         name: 'Відчуття.Тиші & Zigmund Afraid',
         imageAssetPath:
             '${constants.kFeatureGraphicPath}vt-feature_graphic.png',
-        primaryWebsiteUrl: 'https://sensilence.vercel.app',
-        fallbackWebsiteUrl:
-            '${constants.kGooglePlayBaseUrl}com.music.android.sensilence',
+        primaryWebsiteUrl: translate('projects.sensilence.url'),
+        fallbackWebsiteUrl: translate('projects.sensilence.fallback_url'),
         supportedPlatforms: <PlatformType>{
           PlatformType.android,
           PlatformType.ios,
