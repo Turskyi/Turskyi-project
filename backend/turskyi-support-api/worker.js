@@ -816,7 +816,7 @@ const GA_PROPERTY_MAP = {
   news_glance: { android: '429042593', web: '429042593' },
   mala_knyzhka: { android: '471305318', web: '547254127' },
   anartist_store: { android: '438752601', web: '561863322' },
-  travelling: { android: '252238367', web: '252238367' },
+  travelling: { android: '252238367', web: '252238367', ios: '252238367' },
   sensilence: { android: '276364738', web: '564425664' },
 };
 
@@ -861,7 +861,10 @@ const APP_METADATA_MAP = {
     androidPackage: 'store.anartist.anartiststore',
     appleId: '6743679208',
   },
-  travelling: { androidPackage: 'ua.turskyi.travelling' },
+  travelling: {
+    androidPackage: 'ua.turskyi.travelling',
+    appleId: '6837844424',
+  },
   sensilence: {
     androidPackage: 'com.music.android.sensilence',
     appleId: '6844367315',

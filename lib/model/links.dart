@@ -17,3 +17,5 @@ const String kAppleDeveloperAddress =
 const String kPoliteraiAddress = 'https://politerai.com';
 const String kLaoziAiAddress = 'https://daoismonline.com';
 const String kAnnaStoreAddress = 'https://anartist.turskyi.com';
+const String kTravellingAppStoreAddress =
+    'https://apps.apple.com/ca/app/travelling/id6837844424';

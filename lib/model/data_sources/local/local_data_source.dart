@@ -244,6 +244,7 @@ class LocalDataSource {
             '${constants.kGooglePlayBaseUrl}io.github.turskyi.travellingpro',
         supportedPlatforms: <PlatformType>{
           PlatformType.android,
+          PlatformType.ios,
           PlatformType.web,
         },
       ),

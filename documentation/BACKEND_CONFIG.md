@@ -55,7 +55,7 @@ In Cloudflare Worker Settings > **Variables and Secrets**:
   "mala_knyzhka": { "androidPackage": "com.turskyi.malaknyzhka", "appleId": "6743679879" },
   "anartist_store": { "androidPackage": "store.anartist.anartiststore", "appleId": "6743679208" },
   "composeship": { "androidPackage": "com.composeship" },
-  "travelling": { "androidPackage": "ua.turskyi.travelling" },
+  "travelling": { "androidPackage": "ua.turskyi.travelling", "appleId": "6837844424" },
   "sensilence": { "androidPackage": "com.music.android.sensilence", "appleId": "6844367315" }
 }
 ```
