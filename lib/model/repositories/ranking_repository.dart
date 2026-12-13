@@ -166,8 +166,8 @@ class RankingRepository {
       }
 
       if (hasUpdates) {
-        final List<ProjectRanking> updatedRankings =
-            updatedRankingsMap.values.toList();
+        final List<ProjectRanking> updatedRankings = updatedRankingsMap.values
+            .toList();
         await _database.saveRankings(updatedRankings);
         return updatedRankings;
       } else {
