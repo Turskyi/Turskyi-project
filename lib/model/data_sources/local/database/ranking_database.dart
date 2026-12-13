@@ -35,6 +35,23 @@ class RankingDatabase extends _$RankingDatabase {
         .toList();
   }
 
+  Stream<List<ProjectRanking>> watchAllRankings() {
+    return select(projectRankingsTable).watch().map(
+      (final List<ProjectRankingsTableData> rows) => rows
+          .map(
+            (final ProjectRankingsTableData row) => ProjectRanking(
+              id: row.id,
+              total: row.total,
+              ios: row.ios,
+              android: row.android,
+              web: row.web,
+              updatedAt: row.updatedAt,
+            ),
+          )
+          .toList(),
+    );
+  }
+
   Future<void> saveRankings(final List<ProjectRanking> rankings) async {
     await batch((final Batch batch) {
       for (final ProjectRanking ranking in rankings) {

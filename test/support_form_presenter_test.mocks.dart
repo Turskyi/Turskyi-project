@@ -85,13 +85,22 @@ class MockSupportApiClient extends _i1.Mock implements _i5.SupportApiClient {
           as _i6.Future<_i3.UrlHealthResponse>);
 
   @override
-  _i6.Future<_i4.RankingResponse> fetchRanking() =>
+  _i6.Future<_i4.RankingResponse> fetchRanking({
+    String? app,
+    String? platform,
+  }) =>
       (super.noSuchMethod(
-            Invocation.method(#fetchRanking, []),
+            Invocation.method(#fetchRanking, [], {
+              #app: app,
+              #platform: platform,
+            }),
             returnValue: _i6.Future<_i4.RankingResponse>.value(
               _FakeRankingResponse_2(
                 this,
-                Invocation.method(#fetchRanking, []),
+                Invocation.method(#fetchRanking, [], {
+                  #app: app,
+                  #platform: platform,
+                }),
               ),
             ),
           )

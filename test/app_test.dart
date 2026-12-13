@@ -72,10 +72,11 @@ void main() {
     expect(find.textContaining('Dmytro'), findsOneWidget);
 
     // 🧹 Clean up afterwards to avoid affecting other tests
-    addTearDown(() {
+    addTearDown(() async {
+      await tester.pump(const Duration(milliseconds: 1));
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
-      rankingDatabase.close();
+      await rankingDatabase.close();
     });
   });
 
@@ -98,10 +99,11 @@ void main() {
 
     tester.view.physicalSize = const Size(800, 800);
     tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
+    addTearDown(() async {
+      await tester.pump(const Duration(milliseconds: 1));
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
-      rankingDatabase.close();
+      await rankingDatabase.close();
     });
 
     final Map<String, WidgetBuilder> routes = <String, WidgetBuilder>{

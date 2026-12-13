@@ -78,9 +78,13 @@ class _SupportApiClient implements SupportApiClient {
   }
 
   @override
-  Future<RankingResponse> fetchRanking() async {
+  Future<RankingResponse> fetchRanking({String? app, String? platform}) async {
     final _extra = <String, dynamic>{};
-    final queryParameters = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{
+      r'app': app,
+      r'platform': platform,
+    };
+    queryParameters.removeWhere((k, v) => v == null);
     final _headers = <String, dynamic>{};
     const Map<String, dynamic>? _data = null;
     final _options = _setStreamType<RankingResponse>(

@@ -83,5 +83,8 @@ abstract class SupportApiClient {
   ///   }
   ///   ```
   @GET('/ranking')
-  Future<RankingResponse> fetchRanking();
+  Future<RankingResponse> fetchRanking({
+    @Query('app') final String? app,
+    @Query('platform') final String? platform,
+  });
 }

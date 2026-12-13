@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -134,12 +135,26 @@ class HomePresenter with ChangeNotifier {
   List<Project> get allProjects => _projects;
 
   bool _hasLoadedRankings = false;
+  StreamSubscription<List<ProjectRanking>>? _rankingSubscription;
 
   Future<void> loadRankings() async {
     if (_hasLoadedRankings) {
       return;
     } else {
       _hasLoadedRankings = true;
+      _rankingSubscription ??= _rankingRepository.watchRankings().listen(
+        (final List<ProjectRanking> rankings) {
+          if (rankings.isNotEmpty) {
+            _applyRankingsAndSort(rankings);
+          }
+        },
+        onError: (final Object error, final StackTrace stackTrace) {
+          if (kDebugMode) {
+            debugPrint('Failed to watch project rankings: $error');
+            debugPrint('Stack trace: $stackTrace');
+          }
+        },
+      );
 
       final List<ProjectRanking> cached = await _rankingRepository
           .getCachedRankings();
@@ -153,6 +168,12 @@ class HomePresenter with ChangeNotifier {
             .fetchAndSaveRankings();
         if (fresh.isNotEmpty) {
           _applyRankingsAndSort(fresh);
+        }
+      } else {
+        final List<ProjectRanking> refreshed = await _rankingRepository
+            .checkAndRefreshZeroCounts(cached);
+        if (refreshed != cached) {
+          _applyRankingsAndSort(refreshed);
         }
       }
     }
@@ -529,6 +550,7 @@ class HomePresenter with ChangeNotifier {
 
   @override
   void dispose() {
+    _rankingSubscription?.cancel();
     _fadeAnimationController.dispose();
     _rotationAnimationController.dispose();
     super.dispose();

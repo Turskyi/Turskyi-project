@@ -58,8 +58,14 @@ Base URL: `https://turskyi-support-api.dmytro-turskyi.workers.dev`
 - **Method:** `GET`
 - **Path:** `/ranking`
 - **Description:** Aggregates lifetime user/download stats across Web (Google Analytics Data API), Android (Google Play Developer Reporting API), and iOS (App Store Connect Sales API).
-- **Example Request URL:**
-  `https://turskyi-support-api.dmytro-turskyi.workers.dev/ranking`
+- **Query Parameters:**
+  - `app` or `id` (string, optional): Target a specific app ID for targeted refresh (e.g., `travelling`).
+  - `platform` (string, optional): Target a specific platform (`ios`, `android`, `web`).
+- **Example Request URLs:**
+  - All apps: `https://turskyi-support-api.dmytro-turskyi.workers.dev/ranking`
+  - Targeted app/platform: `https://turskyi-support-api.dmytro-turskyi.workers.dev/ranking?app=travelling&platform=ios`
+- A targeted app/platform response includes only that app and platform count; partial refreshes are merged into the backend KV cache without replacing other rankings.
+- For example, the targeted response's `apps` entry contains only `id` and `ios` (not `total`, `android`, or `web`). App Store Connect reports are vendor-wide, so a targeted iOS refresh still downloads the report but parses only the requested app's rows.
 - **Success Response (200 OK):**
   ```json
   {

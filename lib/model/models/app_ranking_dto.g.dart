@@ -9,10 +9,10 @@ part of 'app_ranking_dto.dart';
 AppRankingDto _$AppRankingDtoFromJson(Map<String, dynamic> json) =>
     AppRankingDto(
       id: json['id'] as String,
-      total: (json['total'] as num).toInt(),
-      ios: (json['ios'] as num).toInt(),
-      android: (json['android'] as num).toInt(),
-      web: (json['web'] as num).toInt(),
+      total: (json['total'] as num?)?.toInt(),
+      ios: (json['ios'] as num?)?.toInt(),
+      android: (json['android'] as num?)?.toInt(),
+      web: (json['web'] as num?)?.toInt(),
     );
 
 Map<String, dynamic> _$AppRankingDtoToJson(AppRankingDto instance) =>

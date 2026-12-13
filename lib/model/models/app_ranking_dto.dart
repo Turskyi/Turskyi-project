@@ -6,10 +6,10 @@ part 'app_ranking_dto.g.dart';
 class AppRankingDto {
   const AppRankingDto({
     required this.id,
-    required this.total,
-    required this.ios,
-    required this.android,
-    required this.web,
+    this.total,
+    this.ios,
+    this.android,
+    this.web,
   });
 
   factory AppRankingDto.fromJson(final Map<String, Object?> json) {
@@ -17,10 +17,10 @@ class AppRankingDto {
   }
 
   final String id;
-  final int total;
-  final int ios;
-  final int android;
-  final int web;
+  final int? total;
+  final int? ios;
+  final int? android;
+  final int? web;
 
   Map<String, Object?> toJson() => _$AppRankingDtoToJson(this);
 }

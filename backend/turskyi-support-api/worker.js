@@ -1,12 +1,15 @@
 /**
  * @fileoverview Cloudflare Worker for turskyi.com
  * Deploy copy for Cloudflare Worker: turskyi-support-api
- * Dashboard: https://dash.cloudflare.com/1918e9a6ac2794ef899bc1056f0cde51/workers/services/edit/turskyi-support-api/production
+ * Dashboard:
+ * https://dash.cloudflare.com/1918e9a6ac2794ef899bc1056f0cde51/workers/services/edit/turskyi-support-api/production
  *
  * Endpoints:
  * - POST /support : Sends support emails using Resend.
  * - GET /health   : Checks URL availability.
- * - GET /ranking  : Aggregates lifetime download/user statistics across iOS, Android, and Web.
+ * - GET /ranking  : Aggregates lifetime download/user statistics across iOS, Android, and Web. Optional app/platform parameters enable targeted refreshes.
+ *   Example targeted request:
+ *   https://turskyi-support-api.dmytro-turskyi.workers.dev/ranking?app=travelling&platform=ios
  *
  * Data sources for /ranking:
  * - GA4 (newUsers by platform) for web, Android and iOS apps that use Analytics.
@@ -188,9 +191,34 @@ export default {
         const subrequestsRef = { count: 0 };
         const debugLogs = [];
 
+        const targetApp = url.searchParams.get('app') || url.searchParams.get('id');
+        const targetPlatform = url.searchParams.get('platform');
+
         // App lists live in this file (see GA_PROPERTY_MAP and APP_METADATA_MAP below).
         const gaPropertyMap = GA_PROPERTY_MAP;
         const appMetadataMap = APP_METADATA_MAP;
+
+        if (targetApp && !appMetadataMap[targetApp]) {
+          return new Response(
+            JSON.stringify({ error: `Unknown app: ${targetApp}` }),
+            {
+              status: 400,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            }
+          );
+        }
+        if (
+          targetPlatform &&
+          !['ios', 'android', 'web'].includes(targetPlatform)
+        ) {
+          return new Response(
+            JSON.stringify({ error: `Unknown platform: ${targetPlatform}` }),
+            {
+              status: 400,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            }
+          );
+        }
 
         // Load previous successful ranking from KV if available (server-side monotonic protection)
         let previousAppsMap = {};
@@ -210,14 +238,40 @@ export default {
           } catch (_) {}
         }
 
-        // Run data providers in parallel
+        // Collect unique GA4 property IDs (target specific app and platform if requested)
+        const activeAppIds = (targetApp && appMetadataMap[targetApp])
+          ? [targetApp]
+          : Object.keys(appMetadataMap);
+
+        const uniquePropertyIds = new Set();
+        for (const appId of activeAppIds) {
+          const gaProps = gaPropertyMap[appId] || {};
+          if ((!targetPlatform || targetPlatform === 'web') && gaProps.web) {
+            uniquePropertiesAdd(uniquePropertyIds, gaProps.web);
+          }
+          if ((!targetPlatform || targetPlatform === 'android') && gaProps.android) {
+            uniquePropertiesAdd(uniquePropertyIds, gaProps.android);
+          }
+          if ((!targetPlatform || targetPlatform === 'ios') && gaProps.ios) {
+            uniquePropertiesAdd(uniquePropertyIds, gaProps.ios);
+          }
+        }
+
+        const needsAscSales = !targetPlatform || targetPlatform === 'ios';
+        const needsPlayInstalls = !targetPlatform || targetPlatform === 'android';
+
+        // Run data providers in parallel (only if needed)
         const [googleTokenResult, ascSalesResult] = await Promise.allSettled([
-          getGoogleAccessToken(
-            env.GA_SERVICE_ACCOUNT_JSON,
-            subrequestsRef,
-            debugLogs
-          ),
-          fetchAscSales(env, subrequestsRef, debugLogs),
+          (uniquePropertyIds.size > 0 || needsPlayInstalls)
+            ? getGoogleAccessToken(
+                env.GA_SERVICE_ACCOUNT_JSON,
+                subrequestsRef,
+                debugLogs
+              )
+            : Promise.resolve(null),
+          needsAscSales
+            ? fetchAscSales(env, subrequestsRef, debugLogs, targetApp)
+            : Promise.resolve({}),
         ]);
 
         const googleAccessToken =
@@ -227,18 +281,7 @@ export default {
         const ascSalesByAppleId =
           ascSalesResult.status === 'fulfilled' ? ascSalesResult.value : {};
 
-        // Collect all unique GA4 property IDs to avoid duplicate calls
-        const uniquePropertyIds = new Set();
-        for (const appId of Object.keys(appMetadataMap)) {
-          const gaProps = gaPropertyMap[appId] || {};
-          if (gaProps.web) uniquePropertiesAdd(uniquePropertyIds, gaProps.web);
-          if (gaProps.android)
-            uniquePropertiesAdd(uniquePropertyIds, gaProps.android);
-          if (gaProps.ios)
-            uniquePropertiesAdd(uniquePropertyIds, gaProps.ios);
-        }
-
-        // Fetch GA4 data and Play Console install stats (Cloud Storage CSVs) in parallel
+        // Fetch GA4 data and Play Console install stats in parallel
         const gaDataMap = {};
         const playInstallsMap = {};
         const playBucket = env.PLAY_BUCKET_ID || DEFAULT_PLAY_BUCKET;
@@ -249,99 +292,151 @@ export default {
               googleAccessToken,
               propId,
               subrequestsRef,
-              debugLogs
+              debugLogs,
+              targetPlatform
             );
             gaDataMap[propId] = stats;
           });
 
-          const playFetches = Object.values(appMetadataMap).map(
-            async (metadata) => {
-              if (metadata.androidPackage) {
-                const stats = await fetchPlayInstallStats(
-                  googleAccessToken,
-                  playBucket,
-                  metadata.androidPackage,
-                  subrequestsRef,
-                  debugLogs
-                );
-                playInstallsMap[metadata.androidPackage] = stats;
-              }
-            }
-          );
+          const playFetches = needsPlayInstalls
+            ? activeAppIds.map(async (appId) => {
+                const metadata = appMetadataMap[appId] || {};
+                if (metadata.androidPackage) {
+                  const stats = await fetchPlayInstallStats(
+                    googleAccessToken,
+                    playBucket,
+                    metadata.androidPackage,
+                    subrequestsRef,
+                    debugLogs
+                  );
+                  playInstallsMap[metadata.androidPackage] = stats;
+                }
+              })
+            : [];
 
           await Promise.allSettled([...gaFetches, ...playFetches]);
         }
 
-        // Unique apps from metadata map
-        const appIds = Object.keys(appMetadataMap);
+        // Unique apps from metadata map (or target app if specified)
+        const appIds = activeAppIds;
 
         const appResults = await Promise.allSettled(
           appIds.map(async (appId) => {
             const metadata = appMetadataMap[appId] || {};
             const gaProps = gaPropertyMap[appId] || {};
 
-            let rawWeb = 0;
-            let rawAndroid = 0;
-            let rawIos = 0;
-
-            if (gaProps.web && gaDataMap[gaProps.web]) {
-              rawWeb += gaDataMap[gaProps.web].web || 0;
-            }
-            if (gaProps.android && gaDataMap[gaProps.android]) {
-              rawAndroid += gaDataMap[gaProps.android].android || 0;
-            }
-            if (gaProps.ios && gaDataMap[gaProps.ios]) {
-              rawIos += gaDataMap[gaProps.ios].ios || 0;
-            }
-
-            // Check Play Console install stats (Cloud Storage CSV)
-            const play = metadata.androidPackage
-              ? playInstallsMap[metadata.androidPackage]
-              : null;
-            if (play) {
-              const playValue = Math.max(
-                play.totalUserInstalls || 0,
-                play.activeDeviceInstalls || 0
-              );
-              if (playValue > 0) {
-                rawAndroid = Math.max(rawAndroid, playValue);
-              }
-            }
-
-            // Check App Store Connect sales for iOS (match by appleId, androidPackage, or appId)
-            const ascKeys = [
-              metadata.appleId,
-              metadata.androidPackage,
-              appId,
-            ].filter(Boolean);
-            for (const key of ascKeys) {
-              if (ascSalesByAppleId[key]) {
-                rawIos = Math.max(rawIos, ascSalesByAppleId[key]);
-                break;
-              }
-            }
-
-            // Monotonic protection: retain highest values between previous KV cache and fresh fetch
             const prevApp = previousAppsMap[appId] || {};
-            const iosUsers = Math.max(prevApp.ios || 0, rawIos);
-            const androidUsers = Math.max(prevApp.android || 0, rawAndroid);
-            const webUsers = Math.max(prevApp.web || 0, rawWeb);
+            let iosUsers = prevApp.ios || 0;
+            let androidUsers = prevApp.android || 0;
+            let webUsers = prevApp.web || 0;
+
+            if (!targetPlatform || targetPlatform === 'ios') {
+              let rawIos = 0;
+              if (gaProps.ios && gaDataMap[gaProps.ios]) {
+                rawIos += gaDataMap[gaProps.ios].ios || 0;
+              }
+              const ascKeys = [
+                metadata.appleId,
+                metadata.androidPackage,
+                appId,
+              ].filter(Boolean);
+              for (const key of ascKeys) {
+                if (ascSalesByAppleId[key]) {
+                  rawIos = Math.max(rawIos, ascSalesByAppleId[key]);
+                  break;
+                }
+              }
+              iosUsers = Math.max(prevApp.ios || 0, rawIos);
+            }
+
+            if (!targetPlatform || targetPlatform === 'android') {
+              let rawAndroid = 0;
+              if (gaProps.android && gaDataMap[gaProps.android]) {
+                rawAndroid += gaDataMap[gaProps.android].android || 0;
+              }
+              const play = metadata.androidPackage
+                ? playInstallsMap[metadata.androidPackage]
+                : null;
+              if (play) {
+                const playValue = Math.max(
+                  play.totalUserInstalls || 0,
+                  play.activeDeviceInstalls || 0
+                );
+                if (playValue > 0) {
+                  rawAndroid = Math.max(rawAndroid, playValue);
+                }
+              }
+              androidUsers = Math.max(prevApp.android || 0, rawAndroid);
+            }
+
+            if (!targetPlatform || targetPlatform === 'web') {
+              let rawWeb = 0;
+              if (gaProps.web && gaDataMap[gaProps.web]) {
+                rawWeb += gaDataMap[gaProps.web].web || 0;
+              }
+              webUsers = Math.max(prevApp.web || 0, rawWeb);
+            }
+
             const total = iosUsers + androidUsers + webUsers;
 
-            return {
-              id: appId,
-              total,
-              ios: iosUsers,
-              android: androidUsers,
-              web: webUsers,
-            };
+            if (targetPlatform) {
+              return {
+                id: appId,
+                [targetPlatform]:
+                  targetPlatform === 'ios'
+                    ? iosUsers
+                    : targetPlatform === 'android'
+                      ? androidUsers
+                      : webUsers,
+              };
+            } else {
+              return {
+                id: appId,
+                total,
+                ios: iosUsers,
+                android: androidUsers,
+                web: webUsers,
+              };
+            }
           })
         );
 
-        const apps = appResults
+        const freshlyComputedMap = {};
+        appResults
           .filter((r) => r.status === 'fulfilled')
-          .map((r) => r.value)
-          .sort((a, b) => b.total - a.total);
+          .forEach((r) => {
+            freshlyComputedMap[r.value.id] = r.value;
+          });
+
+        const apps = activeAppIds.map((appId) => {
+          if (freshlyComputedMap[appId]) {
+            return freshlyComputedMap[appId];
+          }
+          if (previousAppsMap[appId]) {
+            const previousApp = previousAppsMap[appId];
+            if (targetPlatform) {
+              return {
+                id: appId,
+                [targetPlatform]: previousApp[targetPlatform] || 0,
+              };
+            } else {
+              return previousApp;
+            }
+          } else {
+            if (targetPlatform) {
+              return { id: appId, [targetPlatform]: 0 };
+            } else {
+              return { id: appId, total: 0, ios: 0, android: 0, web: 0 };
+            }
+          }
+        });
+        if (!targetPlatform) {
+          apps.sort((a, b) => b.total - a.total);
+        }
+
+        const filteredDebugLogs = targetApp
+          ? debugLogs.filter((log) => log.includes(targetApp) || log.includes('ASC') || log.includes('Play'))
+          : debugLogs;
 
         const rankingResponse = {
           updatedAt: new Date().toISOString(),
@@ -353,15 +448,35 @@ export default {
               googleAccessToken !== null,
             ascSales: ascSalesResult.status === 'fulfilled',
           },
-          debugLogs: debugLogs.slice(0, 60),
+          debugLogs: filteredDebugLogs.slice(0, 60),
         };
 
-        // Save to KV so future requests are protected against transient 502/0 drops
+        // Partial refreshes merge into the full KV snapshot instead of replacing it.
         if (env.RANKING_KV) {
           try {
+            let cachedApps = apps;
+            if (targetApp || targetPlatform) {
+              const mergedAppsMap = { ...previousAppsMap };
+              for (const app of appResults
+                .filter((result) => result.status === 'fulfilled')
+                .map((result) => result.value)) {
+                const previousApp = mergedAppsMap[app.id] || {};
+                const mergedApp = targetPlatform
+                  ? { ...previousApp, ...app }
+                  : app;
+                mergedApp.total =
+                  (mergedApp.ios || 0) +
+                  (mergedApp.android || 0) +
+                  (mergedApp.web || 0);
+                mergedAppsMap[app.id] = mergedApp;
+              }
+              cachedApps = Object.values(mergedAppsMap).sort(
+                (a, b) => b.total - a.total
+              );
+            }
             await env.RANKING_KV.put(
               'last_successful_ranking',
-              JSON.stringify(rankingResponse),
+              JSON.stringify({ ...rankingResponse, apps: cachedApps }),
               { expirationTtl: 86400 } // 24 hours
             );
           } catch (_) {}
@@ -546,7 +661,7 @@ async function getAscJwt(env) {
   return `${unsignedToken}.${base64url(derSig)}`;
 }
 
-async function fetchAscSales(env, subrequestsRef, debugLogs) {
+async function fetchAscSales(env, subrequestsRef, debugLogs, targetApp) {
   const jwt = await getAscJwt(env);
   if (!jwt || !env.ASC_VENDOR_NUMBER) {
     debugLogs.push('ASC credentials missing');
@@ -554,6 +669,14 @@ async function fetchAscSales(env, subrequestsRef, debugLogs) {
   }
 
   const salesMap = {};
+  const targetMetadata = targetApp ? APP_METADATA_MAP[targetApp] || {} : {};
+  const targetKeys = targetApp
+    ? new Set(
+        [targetMetadata.appleId, targetMetadata.androidPackage, targetApp].filter(
+          Boolean
+        )
+      )
+    : null;
   const currentYear = new Date().getFullYear();
   const startYear = 2025;
 
@@ -571,7 +694,7 @@ async function fetchAscSales(env, subrequestsRef, debugLogs) {
       if (res.ok && res.body) {
         const ds = new DecompressionStream('gzip');
         const text = await new Response(res.body.pipeThrough(ds)).text();
-        parseAscTsv(text, salesMap, debugLogs);
+        parseAscTsv(text, salesMap, debugLogs, targetKeys);
       } else {
         const errText = await res.text();
         debugLogs.push(`ASC yearly ${year} error: ${res.status} ${errText}`);
@@ -598,18 +721,29 @@ async function fetchAscSales(env, subrequestsRef, debugLogs) {
       if (res.ok && res.body) {
         const ds = new DecompressionStream('gzip');
         const text = await new Response(res.body.pipeThrough(ds)).text();
-        parseAscTsv(text, salesMap, debugLogs);
+        parseAscTsv(text, salesMap, debugLogs, targetKeys);
       }
     } catch (e) {
       debugLogs.push(`ASC monthly exception: ${e.message}`);
     }
   }
 
-  debugLogs.push(`ASC sales keys found: ${Object.keys(salesMap).join(', ')}`);
+  if (targetApp) {
+    const matchedKeys = Object.keys(salesMap).filter((k) =>
+      targetKeys.has(k)
+    );
+    debugLogs.push(
+      `ASC sales keys found for ${targetApp}: ${matchedKeys.join(', ')}`
+    );
+  } else {
+    debugLogs.push(
+      `ASC sales keys found: ${Object.keys(salesMap).join(', ')}`
+    );
+  }
   return salesMap;
 }
 
-function parseAscTsv(tsvText, salesMap, debugLogs) {
+function parseAscTsv(tsvText, salesMap, debugLogs, targetKeys = null) {
   const lines = tsvText.split(/\r?\n/);
   if (lines.length < 2) return;
   const header = lines[0].split('\t');
@@ -634,10 +768,10 @@ function parseAscTsv(tsvText, salesMap, debugLogs) {
     const units = parseInt(cols[unitsIdx]?.trim(), 10) || 0;
 
     if (units > 0 && (productTypeIdx === -1 || validProductTypes.has(prodType))) {
-      if (appleId) {
+      if (appleId && (!targetKeys || targetKeys.has(appleId))) {
         salesMap[appleId] = (salesMap[appleId] || 0) + units;
       }
-      if (sku) {
+      if (sku && (!targetKeys || targetKeys.has(sku))) {
         salesMap[sku] = (salesMap[sku] || 0) + units;
       }
     }
@@ -648,7 +782,8 @@ async function fetchGA4Data(
   accessToken,
   propertyId,
   subrequestsRef,
-  debugLogs
+  debugLogs,
+  targetPlatform
 ) {
   if (!accessToken || !propertyId) return { web: 0, android: 0, ios: 0 };
 
@@ -667,6 +802,20 @@ async function fetchGA4Data(
             dateRanges: [{ startDate: '2020-01-01', endDate: 'today' }],
             dimensions: [{ name: 'platform' }],
             metrics: [{ name: 'newUsers' }],
+            ...(targetPlatform
+              ? {
+                  dimensionFilter: {
+                    filter: {
+                      fieldName: 'platform',
+                      stringFilter: {
+                        matchType: 'CONTAINS',
+                        value: targetPlatform,
+                        caseSensitive: false,
+                      },
+                    },
+                  },
+                }
+              : {}),
           }),
         }
       );
